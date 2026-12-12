@@ -8,7 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:ygo_companion/widgets/app_banner_ad.dart';
 import 'package:ygo_companion/widgets/calculator_type_list_tile.dart';
-import 'package:ygo_companion/widgets/theme_switcher.dart';
+import 'package:ygo_companion/widgets/theme_selector.dart';
 
 const String testDevice = 'YOUR_DEVICE_ID';
 const String yutopiaFacebookUrl = 'https://www.facebook.com/Yutopia180916';
@@ -183,8 +183,7 @@ class _SettingScreenState extends State<SettingScreen> {
                     ),
                   ],
                   ThemeSectionHeader(),
-                  SystemThemeSwitchListTile(),
-                  ThemeSwitchListTile(),
+                  ThemeRadioList(),
                   if (orientation == Orientation.landscape)
                     _buildPartnershipAndAd(),
                 ],
