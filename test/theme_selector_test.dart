@@ -3,11 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ygo_companion/states/theme_state.dart';
-import 'package:ygo_companion/widgets/theme_switcher.dart';
+import 'package:ygo_companion/widgets/theme_selector.dart';
 
-Future<ThemeState> pumpSwitches(
+Future<ThemeState> pumpSelector(
   WidgetTester tester, {
-  required Brightness systemBrightness,
+  Brightness systemBrightness = Brightness.light,
   Map<String, Object> prefs = const {},
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
@@ -26,8 +26,7 @@ Future<ThemeState> pumpSwitches(
           home: const Scaffold(
             body: Column(children: [
               ThemeSectionHeader(),
-              SystemThemeSwitchListTile(),
-              ThemeSwitchListTile(),
+              ThemeRadioList(),
             ]),
           ),
         ),
@@ -37,71 +36,76 @@ Future<ThemeState> pumpSwitches(
   return themeState;
 }
 
-Finder tileFor(String title) => find.widgetWithText(SwitchListTile, title);
+Finder optionFor(String title) =>
+    find.widgetWithText(RadioListTile<ThemeMode>, title);
 
-bool isOn(WidgetTester tester, String title) =>
-    tester.widget<SwitchListTile>(tileFor(title)).value;
+/// The mode of the one selected option. Fails if more than one is selected.
+ThemeMode selectedMode(WidgetTester tester) {
+  final selected = tester
+      .widgetList<RadioListTile<ThemeMode>>(
+          find.byType(RadioListTile<ThemeMode>))
+      .where((tile) =>
+          RadioGroup.maybeOf<ThemeMode>(tester.element(find.byWidget(tile)))
+              ?.groupValue ==
+          tile.value)
+      .map((tile) => tile.value)
+      .toList();
+  expect(selected, hasLength(1));
+  return selected.single;
+}
 
 void main() {
-  testWidgets('shows both switches under a Theme heading', (tester) async {
-    await pumpSwitches(tester, systemBrightness: Brightness.light);
-    expect(find.text('Theme'), findsOneWidget);
-    expect(tileFor('Use system'), findsOneWidget);
-    expect(tileFor('Dark mode'), findsOneWidget);
+  group('theme selector', () {
+    testWidgets('shows System, Light and Dark under a Theme heading',
+        (tester) async {
+      await pumpSelector(tester);
+      expect(find.text('Theme'), findsOneWidget);
+      expect(optionFor('System'), findsOneWidget);
+      expect(optionFor('Light'), findsOneWidget);
+      expect(optionFor('Dark'), findsOneWidget);
+    });
+
+    testWidgets('selects System by default', (tester) async {
+      await pumpSelector(tester);
+      expect(selectedMode(tester), ThemeMode.system);
+    });
+
+    for (final (label, mode) in [
+      ('Light', ThemeMode.light),
+      ('Dark', ThemeMode.dark),
+      ('System', ThemeMode.system),
+    ]) {
+      testWidgets('selecting $label selects only that option', (tester) async {
+        // Start on a different mode so the tap is a real change.
+        final start = mode == ThemeMode.light ? 'dark' : 'light';
+        final state = await pumpSelector(tester, prefs: {'themeMode': start});
+        await tester.tap(optionFor(label));
+        await tester.pumpAndSettle();
+        expect(state.mode, mode);
+        expect(selectedMode(tester), mode);
+      });
+    }
+
+    testWidgets('System follows the device theme', (tester) async {
+      await pumpSelector(tester, systemBrightness: Brightness.dark);
+      final brightness =
+          Theme.of(tester.element(find.byType(ThemeRadioList))).brightness;
+      expect(brightness, Brightness.dark);
+    });
   });
 
-  testWidgets('Dark mode is enabled while Use system is on', (tester) async {
-    await pumpSwitches(tester, systemBrightness: Brightness.dark);
-    expect(isOn(tester, 'Use system'), isTrue);
-    expect(isOn(tester, 'Dark mode'), isTrue);
-    expect(
-      tester.widget<SwitchListTile>(tileFor('Dark mode')).onChanged,
-      isNotNull,
-    );
-  });
-
-  testWidgets('selecting Dark mode turns off Use system', (tester) async {
-    final state =
-        await pumpSwitches(tester, systemBrightness: Brightness.light);
-    await tester.tap(tileFor('Dark mode'));
-    await tester.pumpAndSettle();
-    expect(state.mode, ThemeMode.dark);
-    expect(isOn(tester, 'Use system'), isFalse);
-    expect(isOn(tester, 'Dark mode'), isTrue);
-  });
-
-  testWidgets('turning Dark mode off while following a dark system gives light',
-      (tester) async {
-    final state = await pumpSwitches(tester, systemBrightness: Brightness.dark);
-    await tester.tap(tileFor('Dark mode'));
-    await tester.pumpAndSettle();
-    expect(state.mode, ThemeMode.light);
-    expect(isOn(tester, 'Use system'), isFalse);
-    expect(isOn(tester, 'Dark mode'), isFalse);
-  });
-
-  testWidgets('selecting Use system sets Dark mode to the system theme',
-      (tester) async {
-    final state = await pumpSwitches(
-      tester,
-      systemBrightness: Brightness.dark,
-      prefs: {'themeMode': 'light'},
-    );
-    expect(isOn(tester, 'Dark mode'), isFalse);
-    await tester.tap(tileFor('Use system'));
-    await tester.pumpAndSettle();
-    expect(state.mode, ThemeMode.system);
-    expect(isOn(tester, 'Dark mode'), isTrue);
-  });
-
-  test('theme mode persists, including system', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final state = ThemeState(prefs);
-    await state.switchMode(ThemeMode.light);
-    expect(ThemeState(prefs).mode, ThemeMode.light);
-    await state.switchMode(ThemeMode.system);
-    expect(ThemeState(prefs).mode, ThemeMode.system);
+  group('persistence', () {
+    test('each mode survives a restart', () async {
+      for (final mode in ThemeMode.values) {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await ThemeState(prefs).switchMode(
+          mode == ThemeMode.system ? ThemeMode.dark : mode,
+        );
+        await ThemeState(prefs).switchMode(mode);
+        expect(ThemeState(prefs).mode, mode);
+      }
+    });
   });
 
   group('legacy darkTheme value', () {
@@ -110,13 +114,16 @@ void main() {
       return ThemeState(await SharedPreferences.getInstance()).mode;
     }
 
-    test('is used until themeMode is saved', () async {
-      expect(await loadWith({'darkTheme': true}), ThemeMode.dark);
-      expect(await loadWith({'darkTheme': false}), ThemeMode.light);
+    test('nothing saved maps to System', () async {
+      expect(await loadWith({}), ThemeMode.system);
     });
 
-    test('defaults to system when nothing is saved', () async {
-      expect(await loadWith({}), ThemeMode.system);
+    test('darkTheme true maps to Dark', () async {
+      expect(await loadWith({'darkTheme': true}), ThemeMode.dark);
+    });
+
+    test('darkTheme false maps to Light', () async {
+      expect(await loadWith({'darkTheme': false}), ThemeMode.light);
     });
 
     test('themeMode wins over the legacy value', () async {
@@ -124,6 +131,11 @@ void main() {
         await loadWith({'darkTheme': true, 'themeMode': 'system'}),
         ThemeMode.system,
       );
+    });
+
+    testWidgets('legacy dark shows Dark selected', (tester) async {
+      await pumpSelector(tester, prefs: {'darkTheme': true});
+      expect(selectedMode(tester), ThemeMode.dark);
     });
   });
 }
