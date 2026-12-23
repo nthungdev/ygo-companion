@@ -16,7 +16,7 @@ A companion app for Yu-Gi-Oh! players. Track life points, time your duels, and r
 
 ## Tech stack
 
-Flutter 3.32 · Dart · Provider (state management) · shared_preferences · Google Mobile Ads
+Flutter 3.44 · Dart · Provider (state management) · shared_preferences · Google Mobile Ads
 
 Builds for Android, iOS, and web.
 
